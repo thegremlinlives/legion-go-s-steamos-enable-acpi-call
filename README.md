@@ -19,6 +19,6 @@ This allows users to interface directly with the Embedded Controller (EC) for ma
 You can run the script directly from GitHub using the following command. This is ideal if you are on the command line in **Desktop Mode** or logged in via **SSH**.
 
 ```bash
-curl -L [https://raw.githubusercontent.com/thegremlinlives/legion-go-s-steamos-enable-acpi-call/main/enable_acpi_call.sh](https://raw.githubusercontent.com/thegremlinlives/legion-go-s-steamos-enable-acpi-call/main/enable_acpi_call.sh) | bash
+curl -L https://raw.githubusercontent.com/thegremlinlives/legion-go-s-steamos-enable-acpi-call/main/enable_acpi_call.sh | bash
 
 
