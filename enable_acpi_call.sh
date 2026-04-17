@@ -11,13 +11,15 @@ fail() {
     exit 1
 }
 
+
 ask_yes_no_continue() {
     local choice
-    read -p "$1 (y/n): " choice || true
+    # Use -r and || true to keep read stable
+    read -r -p "$1 (y/n): " choice || true
     case "$choice" in
         [yY]*) return 0 ;;
         [nN]*) return 1 ;;
-        *) echo "Invalid input"; ask_yes_no_continue "$1" ;;
+        *) echo "Please enter y or n."; ask_yes_no_continue "$1" ;;
     esac
 }
 
@@ -40,6 +42,39 @@ cleanup() {
     fi
 }
 
+check_keyring_status() {
+    echo "Checking Pacman keyring status..."
+    # If the trustdb doesn't exist, the keyring is definitely broken
+    if [ ! -f "/etc/pacman.d/gnupg/trustdb.gpg" ]; then
+        echo "--------------------------------------------------------"
+        echo "CRITICAL: Your Pacman keyring is not initialized."
+        echo "To fix this, please run the following commands manually:"
+        echo ""
+        echo "  sudo steamos-readonly disable"
+        echo "  sudo pacman-key --init"
+        echo "  sudo pacman-key --populate archlinux holo"
+        echo ""
+        echo "Then run this script again."
+        echo "--------------------------------------------------------"
+        exit 1
+    fi
+}
+
+is_acpi_call_loaded() {
+    # We use '|| true' so that if grep finds nothing, it doesn't 
+    # trigger pipefail and crash the whole script.
+    local check
+    check=$(lsmod | grep "acpi_call" || true)
+
+    if [[ -n "$check" ]]; then
+        return 0 # True: It is loaded
+    else
+        return 1 # False: It is missing
+    fi
+}
+
+START_DIR=$(pwd)
+
 trap cleanup EXIT
 
 # ---------- Preconditions ----------
@@ -47,16 +82,20 @@ trap cleanup EXIT
 command -v wget >/dev/null || fail "wget not installed"
 command -v pacman >/dev/null || fail "pacman not found"
 
-# Exit immediately if the acpi_call module is already active
-if lsmod | grep -q "^acpi_call"; then
+# Capture the check in a variable to protect against pipefail
+if is_acpi_call_loaded; then
     echo "The acpi_call kernel module is already loaded. No further action required."
     exit 0
+else 
+    echo "The acpi_call module is not present. Proceeding with installation..."
 fi
+
+# check keyring status
+check_keyring_status
 
 # disable read only
 echo "Unlocking SteamOS filesystem..."
 sudo steamos-readonly disable
-
 
 # ---------- Step 1: Kernel detection ----------
 
@@ -132,48 +171,42 @@ download_and_verify "$HEADERS_URL" "$HEADERS_PKG"
 
 # ---------- Step 4: Install with keyring recovery ----------
 
-install_with_keyring_fix() {
+
+install_packages() {
     local pkg1="$1"
     local pkg2="$2"
 
     echo "Installing packages..."
     if sudo pacman -U --noconfirm "$pkg1" "$pkg2"; then
         echo "Install succeeded."
-        return 0
-    fi
-
-    echo ""
-    echo "Install failed. Possible keyring issue."
-
-    if ask_yes_no_continue "Attempt to fix pacman keyring and retry?"; then
-        echo "Fixing keyring..."
-
-        sudo steamos-readonly disable || true
-        sudo rm -rf /etc/pacman.d/gnupg
-        sudo pacman-key --init
-        sudo pacman-key --populate archlinux
-        sudo pacman-key --populate holo || true
-        sudo pacman -Sy archlinux-keyring --noconfirm
-        sudo pacman-key --refresh-keys
-
-        echo "Retrying install..."
-        sudo pacman -U --noconfirm "$pkg1" "$pkg2" || fail "Install failed even after keyring fix"
     else
-        fail "Install aborted due to keyring issue"
+        echo ""
+        echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        echo "INSTALL FAILED: This is usually a Keyring or Signature issue."
+        echo "Please perform a manual keyring reset to fix your system:"
+        echo ""
+        echo " 1. sudo steamos-readonly disable"
+        echo " 2. sudo rm -rf /etc/pacman.d/gnupg"
+        echo " 3. sudo pacman-key --init"
+        echo " 4. sudo pacman-key --populate archlinux holo"
+        echo " 5. sudo pacman -Sy archlinux-keyring"
+        echo ""
+        echo "Once finished, re-run this script."
+        echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        fail "Installation aborted due to system keyring errors."
     fi
 }
 
-echo "Installing kernel and headers?"
+echo "Installing kernel and headers"
 
 sudo steamos-readonly disable || true
-install_with_keyring_fix "$KERNEL_PKG" "$HEADERS_PKG"
+install_packages "$KERNEL_PKG" "$HEADERS_PKG"
 
 # ---------- Step 5: Install dependencies ----------
 
 echo "Installing dkms and acpi_call"
 
-sudo pacman -Sy --noconfirm
-sudo pacman -S --noconfirm dkms base-devel acpi_call-dkms
+sudo pacman -S --noconfirm --needed dkms base-devel acpi_call-dkms
 
 # ---------- Step 6: DKMS check ----------
 echo "DKMS status:"
@@ -204,8 +237,11 @@ echo "acpi_call installed and loaded."
 # ---------- Step 8: Basic verification ----------
 echo "--- Steam Deck Fan Control Verification ---"
 
+echo "Waiting 5 seconds before verification..."
+sleep 5
+
 # Check kernel module is loaded
-if lsmod | grep -q "^acpi_call"; then
+if is_acpi_call_loaded; then
     echo "[PASS] acpi_call module is loaded."
 else
     echo "[FAIL] acpi_call module is NOT loaded."
@@ -216,7 +252,7 @@ fi
 if [ -f /proc/acpi/call ]; then
     echo "[PASS] /proc/acpi/call interface exists."
 else
-    echo "[FAIL] /proc/acpi/call interface missing. Is the module installed?"
+    echo "[FAIL] /proc/acpi/call interface missing. Hardware communication failed."
     exit 1
 fi
 
