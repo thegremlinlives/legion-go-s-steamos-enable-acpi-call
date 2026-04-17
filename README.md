@@ -1,6 +1,6 @@
 # Legion Go SteamOS acpi_call Enabler
 
-A robust script designed for **SteamOS (HoloISO, Bazzite, or official Valve builds)** on the Legion Go S to enable `acpi_call`. 
+A robust script designed for **SteamOS (HoloISO, Bazzite, or official Valve builds)** on the Legion Go S to install the `acpi_call` kernel module.
 
 This allows users to override fan speeds using the Legion Go Remapper decky plugin (https://github.com/aarron-lee/LegionGoRemapper).
 
